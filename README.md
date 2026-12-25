@@ -1,5 +1,7 @@
 # MeowLify
 
+> **AI-made project:** MeowLify was made with vibe coding, not by a human writing the code by hand. It was built by prompting an AI coding assistant in natural language and iterating on the result.
+
 A Spotify-inspired desktop music player for the music already stored on your PC.
 Everything stays local: MeowLify never uploads your files anywhere.
 
