@@ -1,0 +1,20 @@
+{
+  "name": "meowlify",
+  "productName": "MeowLify",
+  "version": "1.0.0",
+  "description": "MeowLify - a Spotify-inspired local music player for your PC.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-packager . MeowLify --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite --ignore=tools && node tools/set-icon.js",
+    "icon": "python tools/make_icon.py"
+  },
+  "dependencies": {
+    "music-metadata": "^11.9.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.4.4",
+    "electron": "^38.2.0",
+    "rcedit": "^5.0.2"
+  }
+}

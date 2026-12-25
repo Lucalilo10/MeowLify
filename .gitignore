@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Packaged app output
+dist/
+
+# Windows folder junk
+desktop.ini
+Thumbs.db
+.fold11_icon.ico
+MeowLify.lnk
+
+# Local leftovers
+src/index - Copy.html
+
+# Runtime logs
+*.log
