@@ -5,6 +5,7 @@ const fsSync = require("fs");
 const crypto = require("crypto");
 const { pathToFileURL } = require("url");
 const mm = require("music-metadata");
+const presence = require("./presence");
 
 const APP_NAME = "MeowLify";
 const APP_ROOT = path.join(__dirname, "..");
@@ -13,6 +14,7 @@ const iconPath = path.join(APP_ROOT, "assets", "icon.ico");
 // Keep a fixed app name / data folder so dev runs and the packaged .exe agree.
 app.setName(APP_NAME);
 app.setPath("userData", path.join(app.getPath("appData"), APP_NAME));
+presence.configure({ logFile: path.join(app.getPath("userData"), "presence.log") });
 // Give Windows a stable AppUserModelID so the taskbar button uses this app's
 // own icon/grouping instead of the generic Electron one.
 app.setAppUserModelId("com.meowlify.app");
@@ -262,6 +264,12 @@ ipcMain.handle("clear-cache", async () => {
   return true;
 });
 
+// Discord Rich Presence: the renderer sends the current track (or null to clear it).
+ipcMain.on("presence-update", (_event, payload) => {
+  if (!payload || !payload.title) { presence.clear(); return; }
+  presence.setListening(payload);
+});
+
 app.whenReady().then(async () => {
   migrateLegacyUserData();
   await initPaths();
@@ -277,7 +285,10 @@ app.on("second-instance", () => {
   win.focus();
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+app.on("window-all-closed", async () => {
+  if (process.platform === "darwin") return;
+  // Clear the Discord activity and close the pipe before exiting (bounded wait).
+  try { await presence.shutdown(); } catch {}
+  app.quit();
 });
 

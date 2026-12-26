@@ -1,0 +1,12 @@
+{
+  "meowluncher": 1,
+  "id": "meowlify",
+  "name": "MeowLify",
+  "tagline": "Your local music player",
+  "exe": "dist/MeowLify-win32-x64/MeowLify.exe",
+  "icon": "assets/icon.ico",
+  "accent": "#3ddc97",
+  "watch": {
+    "names": ["MeowLify.exe"]
+  }
+}

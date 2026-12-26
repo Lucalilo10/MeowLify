@@ -10,6 +10,7 @@
     "icon": "python tools/make_icon.py"
   },
   "dependencies": {
+    "@xhayper/discord-rpc": "^1.5.1",
     "music-metadata": "^11.9.0"
   },
   "devDependencies": {

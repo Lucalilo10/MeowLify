@@ -127,6 +127,24 @@ function playCurrent() {
   highlightCurrent();
 }
 
+/* ---------------------------- Discord Rich Presence ---------------------------- */
+
+function sendPresence() {
+  const bridge = window.meowlify;
+  if (!bridge?.updatePresence) return;
+  const track = currentTrack();
+  if (!track) { bridge.updatePresence(null); return; }
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (track.duration || 0);
+  bridge.updatePresence({
+    title: track.title,
+    artist: track.artist || "",
+    album: track.album || "",
+    position: audio.currentTime || 0,
+    duration,
+    paused: audio.paused,
+  });
+}
+
 function next(fromEnded = false) {
   if (!queue.length) return;
 
@@ -809,10 +827,13 @@ audio.addEventListener("timeupdate", () => {
 
 const PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
-audio.addEventListener("play", () => { $("playBtn").innerHTML = PAUSE_SVG; $("miniArt")?.classList.add("playing"); });
-audio.addEventListener("pause", () => { $("playBtn").innerHTML = PLAY_SVG; $("miniArt")?.classList.remove("playing"); });
+audio.addEventListener("play", () => { $("playBtn").innerHTML = PAUSE_SVG; $("miniArt")?.classList.add("playing"); sendPresence(); });
+audio.addEventListener("pause", () => { $("playBtn").innerHTML = PLAY_SVG; $("miniArt")?.classList.remove("playing"); sendPresence(); });
+audio.addEventListener("seeked", sendPresence);
+audio.addEventListener("loadedmetadata", sendPresence);
 
 audio.addEventListener("ended", () => {
+  sendPresence();
   if (repeatMode === "one") {
     audio.currentTime = 0;
     audio.play().catch(() => {});
