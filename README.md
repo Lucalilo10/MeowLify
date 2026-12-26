@@ -3,7 +3,10 @@
 > **AI-made project:** MeowLify was made with vibe coding, not by a human writing the code by hand. It was built by prompting an AI coding assistant in natural language and iterating on the result.
 
 A Spotify-inspired desktop music player for the music already stored on your PC.
-Everything stays local: MeowLify never uploads your files anywhere.
+Your music files never leave your PC. The only thing MeowLify sends out is the
+song's cover image, and only when the Discord Rich Presence feature is showing it
+(the cover is uploaded once to [catbox.moe](https://catbox.moe) so Discord can
+display it; the link is cached locally in `%APPDATA%\MeowLify`).
 
 ## Just want to use it?
 
@@ -24,7 +27,7 @@ your music.
 * Reads title, artist, album, year, duration and embedded album artwork when available
 * Search, Liked Songs, Recently played, playlists
 * Shuffle / repeat, seek and volume
-* Discord Rich Presence: while MeowLify is playing, the song shows as your Discord activity (needs the Discord desktop app running)
+* Discord Rich Presence: while MeowLify is playing, the song shows as your Discord activity with the song's cover art (needs the Discord desktop app running; covers without artwork fall back to the MeowLify logo)
 * Only one window at a time, and library data is cached so opening it again is fast
 
 ## Development

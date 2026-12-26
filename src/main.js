@@ -3,7 +3,7 @@ const path = require("path");
 const fs = require("fs/promises");
 const fsSync = require("fs");
 const crypto = require("crypto");
-const { pathToFileURL } = require("url");
+const { pathToFileURL, fileURLToPath } = require("url");
 const mm = require("music-metadata");
 const presence = require("./presence");
 
@@ -267,7 +267,11 @@ ipcMain.handle("clear-cache", async () => {
 // Discord Rich Presence: the renderer sends the current track (or null to clear it).
 ipcMain.on("presence-update", (_event, payload) => {
   if (!payload || !payload.title) { presence.clear(); return; }
-  presence.setListening(payload);
+  let artworkPath = null;
+  if (typeof payload.artwork === "string" && payload.artwork.startsWith("file:")) {
+    try { artworkPath = fileURLToPath(payload.artwork); } catch { artworkPath = null; }
+  }
+  presence.setListening({ ...payload, artworkPath });
 });
 
 app.whenReady().then(async () => {

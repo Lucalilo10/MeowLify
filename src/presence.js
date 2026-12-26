@@ -21,6 +21,10 @@ const path = require('node:path');
 // Developer Portal application. Override with MEOWLIFY_DISCORD_CLIENT_ID if needed.
 const CLIENT_ID = process.env.MEOWLIFY_DISCORD_CLIENT_ID || '1586000113489150054';
 const ASSET_KEY = 'logo'; // Rich Presence art asset key (optional)
+// Discord cannot read images from this PC, so song artwork is uploaded (once per
+// cover, result cached locally) to a public image host and Discord shows it from the URL.
+const ARTWORK_UPLOAD_URL = process.env.MEOWLIFY_ART_UPLOAD_URL || 'https://catbox.moe/user/api.php';
+const ARTWORK_UPLOAD_TIMEOUT_MS = 30000;
 
 const UPDATE_GAP_MS = Number(process.env.MEOWLIFY_RPC_GAP) || 4000;      // min gap between SET_ACTIVITY
 const KEEPALIVE_MS = Number(process.env.MEOWLIFY_RPC_KEEPALIVE) || 15000; // watch-dog while playing
@@ -51,10 +55,14 @@ const status = {
 // ---------- logging ----------
 
 let logFile = null;
+let artCacheFile = null;
 
 // Called from the main process once the app's data folder is known.
-function configure({ logFile: file } = {}) {
+function configure({ logFile: file, artworkCacheFile } = {}) {
   logFile = file ? String(file) : null;
+  artCacheFile = artworkCacheFile ? String(artworkCacheFile) : (logFile ? path.join(path.dirname(logFile), 'presence-artwork.json') : null);
+  artCacheLoaded = false;
+  artCache = {};
 }
 
 function resolveLogFile() {
@@ -98,6 +106,82 @@ function withTimeout(promise, ms) {
     Promise.resolve(promise),
     new Promise((_, reject) => { t = setTimeout(() => reject(new Error('request timed out')), ms); }),
   ]).finally(() => clearTimeout(t));
+}
+
+// ---------- artwork hosting ----------
+
+// local artwork file key (path + size + mtime) -> public https URL
+let artCache = {};
+let artCacheLoaded = false;
+
+function loadArtCache() {
+  if (artCacheLoaded) return;
+  artCacheLoaded = true;
+  if (!artCacheFile) return;
+  try {
+    const data = JSON.parse(fs.readFileSync(artCacheFile, 'utf8'));
+    if (data && typeof data === 'object') artCache = data;
+  } catch {}
+}
+
+function saveArtCache() {
+  if (!artCacheFile) return;
+  try {
+    fs.mkdirSync(path.dirname(artCacheFile), { recursive: true });
+    fs.writeFileSync(artCacheFile, JSON.stringify(artCache, null, 2));
+  } catch {}
+}
+
+function artworkMime(file) {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.png') return { mime: 'image/png', name: 'cover.png' };
+  if (ext === '.webp') return { mime: 'image/webp', name: 'cover.webp' };
+  if (ext === '.gif') return { mime: 'image/gif', name: 'cover.gif' };
+  return { mime: 'image/jpeg', name: 'cover.jpg' };
+}
+
+// Uploads the image, with a couple of retries (the host occasionally answers with an
+// empty reply). Resolves to the public https URL.
+async function uploadArtwork(file) {
+  const buf = fs.readFileSync(file);
+  const { mime, name } = artworkMime(file);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const form = new FormData();
+      form.append('reqtype', 'fileupload');
+      form.append('fileToUpload', new Blob([buf], { type: mime }), name);
+      const res = await withTimeout(fetch(ARTWORK_UPLOAD_URL, { method: 'POST', body: form }), ARTWORK_UPLOAD_TIMEOUT_MS);
+      const text = (await res.text()).trim();
+      if (res.ok && /^https:\/\/\S+$/i.test(text) && text.length <= 256) return text;
+      lastErr = new Error(`image host answered ${res.status}: ${text.slice(0, 80) || '(empty reply)'}`);
+    } catch (e) {
+      lastErr = e;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 1500 * attempt));
+  }
+  throw lastErr || new Error('upload failed');
+}
+
+// Returns a public https URL for the local image, or '' when it cannot be hosted.
+async function resolveArtworkUrl(file) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size === 0) return '';
+    if (st.size > 20 * 1024 * 1024) return '';
+    loadArtCache();
+    const key = `${file}|${st.size}|${Math.round(st.mtimeMs)}`;
+    if (typeof artCache[key] === 'string' && /^https:\/\//i.test(artCache[key])) return artCache[key];
+
+    const text = await uploadArtwork(file);
+    artCache[key] = text;
+    saveArtCache();
+    log(`hosted artwork: ${text}`, 'artok', 0);
+    return text;
+  } catch (e) {
+    log(`could not host artwork (using the app logo instead): ${errText(e)}`, 'arterr', 120000);
+    return '';
+  }
 }
 
 // ---------- connection ----------
@@ -233,7 +317,11 @@ function buildActivity(a) {
       act.startTimestamp = new Date(now - pos * 1000);
     }
   }
-  if (!missingAsset) {
+  if (a.artUrl) {
+    // Song / album artwork hosted on the image host (Discord proxies external https URLs).
+    act.largeImageKey = a.artUrl;
+    act.largeImageText = (a.album ? String(a.album) : 'MeowLify').slice(0, 128);
+  } else if (!missingAsset) {
     act.largeImageKey = ASSET_KEY;
     act.largeImageText = 'MeowLify';
   }
@@ -249,7 +337,7 @@ function activityKey(a) {
     a.paused ? 'paused' : 'playing',
     Math.round(a.position || 0),
     Math.round(a.duration || 0),
-    missingAsset ? 'noimg' : 'img',
+    a.artUrl || (missingAsset ? 'noimg' : 'img'),
   ].join('|');
 }
 
@@ -326,6 +414,14 @@ async function pump() {
         sentKey = null;
       }
 
+      // Host the song artwork once we know Discord is reachable ('' = use the app logo).
+      if (desired.artworkPath && desired.artUrl === undefined) {
+        const p = desired.artworkPath;
+        const url = await resolveArtworkUrl(p);
+        if (desired && desired.artworkPath === p) desired.artUrl = url;
+        continue;
+      }
+
       const key = activityKey(desired);
       if (key === sentKey) { armKeepAlive(); return; } // already showing exactly this
 
@@ -338,19 +434,28 @@ async function pump() {
         status.state = 'ready';
         status.lastError = null;
         status.lastSentAt = lastSentAt;
-        status.sent = { title: snapshot.title, artist: snapshot.artist || null, paused: snapshot.paused };
+        status.sent = { title: snapshot.title, artist: snapshot.artist || null, artwork: snapshot.artUrl || null, paused: snapshot.paused };
         log(`showing: ${act.details}${act.state ? ' - ' + act.state : ''}`, 'set', 0);
         armKeepAlive();
         return;
       } catch (e) {
         status.lastError = 'setActivity: ' + errText(e);
         log(`setActivity failed: ${errText(e)}`, 'seterr', 30000);
-        if (looksLikeAssetError(e) && !missingAsset) {
-          // The configured art asset key may be missing in the Developer Portal -> retry without it.
-          missingAsset = true;
-          sentKey = null;
-          log('retrying without the artwork asset', 'asset', 0);
-          continue;
+        if (looksLikeAssetError(e)) {
+          if (desired && desired.artUrl) {
+            // Discord refused the artwork URL -> fall back to the app logo for now.
+            desired.artUrl = '';
+            sentKey = null;
+            log('Discord rejected the artwork URL - using the app logo instead', 'artrej', 0);
+            continue;
+          }
+          if (!missingAsset) {
+            // The configured art asset key may be missing in the Developer Portal -> retry without it.
+            missingAsset = true;
+            sentKey = null;
+            log('retrying without the artwork asset', 'asset', 0);
+            continue;
+          }
         }
         if (isConnectionError(e)) { dropConnection(errText(e)); return; }
         armKeepAlive(); // transient error: the keep-alive tick retries
@@ -368,13 +473,16 @@ async function pump() {
 
 // ---------- public API ----------
 
-async function setListening({ title, artist, album, position = 0, duration = 0, paused } = {}) {
+async function setListening({ title, artist, album, artworkPath, position = 0, duration = 0, paused } = {}) {
   if (!title) { clear(); return; }
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const art = artworkPath ? String(artworkPath) : '';
   desired = {
     title: String(title),
     artist: artist ? String(artist) : '',
     album: album ? String(album) : '',
+    artworkPath: art,
+    artUrl: art ? undefined : '', // resolved (hosted) in pump() before the activity is sent
     position: Math.max(0, num(position)),
     duration: Math.max(0, num(duration)),
     paused: !!paused,
@@ -414,7 +522,7 @@ function getStatus() {
   return {
     state: status.state,
     ready,
-    listening: desired ? { title: desired.title, artist: desired.artist || null, paused: desired.paused } : null,
+    listening: desired ? { title: desired.title, artist: desired.artist || null, artwork: desired.artUrl || null, paused: desired.paused } : null,
     shownInDiscord: status.sent,
     connectedAt: status.connectedAt ? new Date(status.connectedAt).toISOString() : null,
     lastSentAt: status.lastSentAt ? new Date(status.lastSentAt).toISOString() : null,

@@ -139,6 +139,7 @@ function sendPresence() {
     title: track.title,
     artist: track.artist || "",
     album: track.album || "",
+    artwork: track.artwork || "",
     position: audio.currentTime || 0,
     duration,
     paused: audio.paused,
