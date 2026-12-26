@@ -17,9 +17,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Discord application used for the activity. The application's name is what Discord
-// shows above the activity ("Listening to MeowLify"), so MeowLify should have its own
+// shows above the activity ("Listening to MeowLify"), so this is MeowLify's own
 // Developer Portal application. Override with MEOWLIFY_DISCORD_CLIENT_ID if needed.
-const CLIENT_ID = process.env.MEOWLIFY_DISCORD_CLIENT_ID || '1571932378933239839';
+const CLIENT_ID = process.env.MEOWLIFY_DISCORD_CLIENT_ID || '1586000113489150054';
 const ASSET_KEY = 'logo'; // Rich Presence art asset key (optional)
 
 const UPDATE_GAP_MS = Number(process.env.MEOWLIFY_RPC_GAP) || 4000;      // min gap between SET_ACTIVITY
