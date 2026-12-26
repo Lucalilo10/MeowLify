@@ -29,8 +29,26 @@ your music.
 * Reads title, artist, album, year, duration and embedded album artwork when available
 * Search, Liked Songs, Recently played, playlists
 * Shuffle / repeat, seek and volume
+* Queue panel: Play next / Add to queue from any song's right-click menu, see what is playing and what comes next, drag to reorder or remove queued songs, Clear the queue. With shuffle on, the panel lists the real shuffled play order, and the shuffle control shows a small "on" label
 * Discord Rich Presence: while MeowLify is playing, the song shows as your Discord activity with the song's cover art (needs the Discord desktop app running; covers without artwork fall back to the MeowLify logo)
+* Spotify (bring your own free Spotify app **Client ID**): the Spotify button at the top right opens a menu and a **Spotify** page under Home. Log in with your Spotify account (read-only playlist access, PKCE — no Client Secret is stored) to search Spotify's catalogue, open any result in the Spotify app with **Open in Spotify**, play a 30-second preview when Spotify offers one, import your Spotify playlists by matching them against your local files, and **Play local** for songs you already have on your PC
+* **Download** a Spotify search result as an MP3 (same idea as MeowTube): MeowLify asks yt-dlp to find the song on YouTube (`ytsearch1:Artist - Title`), converts it with FFmpeg, writes the Spotify title/artist/album tags and cover art into the file, and saves it in your music folder. The library is rescanned automatically and the song switches to **Play local**. Needs `yt-dlp` and `ffmpeg` installed and on your PATH (MeowTube uses the same tools); songs you already have in your library show **Play local** instead of **Download**. This downloads from YouTube, not from Spotify — Spotify's API does not allow downloading tracks, and full-length Spotify playback cannot run inside MeowLify, so Premium listening in the Spotify app still goes through "Open in Spotify". Only download songs you have the right to download
 * Only one window at a time, and library data is cached so opening it again is fast
+
+### Connecting Spotify
+
+1. Open <https://developer.spotify.com/dashboard> and create a free app.
+2. Add the Redirect URI `http://127.0.0.1:8888/callback` in the app's settings.
+3. In MeowLify click the Spotify button (top right) → **Set up Client ID…** and paste the app's **Client ID** (not a secret, stored only on this PC in `%APPDATA%\MeowLify\spotify.json`).
+4. Click **Log in with Spotify** and approve the read-only request in the window that opens.
+
+Search needs an internet connection and a valid login; your local library works offline as before. Spotify limits Development Mode apps to 10 results per search, so MeowLify shows the top 10 matches for each query.
+
+### Downloading songs
+
+1. Install yt-dlp and FFmpeg (for example `winget install yt-dlp.yt-dlp` and `winget install yt-dlp.FFmpeg`) so both are on your PATH.
+2. Search Spotify, then press **Download** on a song that is not in your library. The button shows progress and can be clicked again to cancel.
+3. When it finishes, the MP3 is saved as `Title - Artist.mp3` in your music folder, tagged with the Spotify title/artist/album plus the YouTube thumbnail as cover art, and added to your library automatically.
 
 ## Development
 
@@ -44,7 +62,8 @@ npm run icon       # redraw assets/icon.ico + assets/icon.png (needs Python + Pi
 ## Where your data lives
 
 * Library metadata cache and extracted artwork: `%APPDATA%\MeowLify`
-* Music files: wherever you keep them - MeowLify only reads them
+* Spotify Client ID + login tokens: `%APPDATA%\MeowLify\spotify.json` (log out from the Spotify menu to clear the tokens; use **Change Client ID…** to replace the ID)
+* Music files: wherever you keep them - MeowLify reads them and only writes there when you use **Download** (saved as `Title - Artist.mp3` in your music folder)
 
 Earlier builds were called **Localify**. On first start MeowLify copies the old
 `%APPDATA%\localify` cache, artwork and UI state over, so your library, likes and

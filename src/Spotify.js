@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("path");
 const fs = require("fs/promises");
 const crypto = require("crypto");
@@ -7,6 +7,13 @@ const http = require("http");
 const REDIRECT_PORT = 8888;
 const REDIRECT_URI = `http://127.0.0.1:${REDIRECT_PORT}/callback`;
 const SCOPES = "playlist-read-private playlist-read-collaborative";
+
+// Only these Spotify-owned https hosts may be opened in the user's browser.
+const EXTERNAL_HOSTS = new Set([
+  "open.spotify.com",
+  "developer.spotify.com",
+  "accounts.spotify.com"
+]);
 
 let clientId = "";
 let tokens = null; // { accessToken, refreshToken, expiresAt }
@@ -17,7 +24,8 @@ function configPath() {
 
 async function load() {
   try {
-    const data = JSON.parse(await fs.readFile(configPath(), "utf8"));
+    const raw = await fs.readFile(configPath(), "utf8");
+    const data = JSON.parse(raw.replace(/^\uFEFF/, "")); // tolerate a UTF-8 BOM
     clientId = data.clientId || "";
     tokens = data.tokens || null;
   } catch {}
@@ -64,19 +72,21 @@ async function login() {
         return;
       }
 
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(`<!doctype html><body style="font-family:system-ui;background:#121212;color:#eee;
-        display:grid;place-items:center;height:100vh;margin:0">
-        <div style="text-align:center">
-          <h2 style="color:#1ed760">✓ Connected</h2>
-          <p>You can close this window and return to MeowLify.</p>
-        </div></body>`);
-
       const code = u.searchParams.get("code");
       const err = u.searchParams.get("error");
       const returnedState = u.searchParams.get("state");
 
+      const okPage = !err && !!code && returnedState === state;
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end(`<!doctype html><body style="font-family:system-ui;background:#121212;color:#eee;
+        display:grid;place-items:center;height:100vh;margin:0">
+        <div style="text-align:center">
+          <h2 style="color:${okPage ? "#1ed760" : "#ff2d55"}">${okPage ? "✓ Connected" : "✕ Not connected"}</h2>
+          <p>${okPage ? "You can close this window and return to MeowLify." : "Login did not finish. Return to MeowLify and try again."}</p>
+        </div></body>`);
+
       if (err) return finish({ ok: false, error: err });
+      if (!code) return finish({ ok: false, error: "No authorization code returned." });
       if (returnedState !== state) return finish({ ok: false, error: "State mismatch — aborting." });
 
       try {
@@ -167,11 +177,29 @@ async function api(endpoint) {
   return r.json();
 }
 
+function isLimitError(err) {
+  return /Invalid limit|Spotify 400/i.test(String(err?.message || err));
+}
+
+// GET an endpoint, retrying with a page size of 10 when Spotify rejects the requested limit.
+// Development Mode apps (apps created since Feb 2026) cap several endpoints at 10 items.
+async function apiLimitSafe(endpoint) {
+  try {
+    return await api(endpoint);
+  } catch (err) {
+    if (!isLimitError(err)) throw err;
+    const fixed = endpoint.replace(/([?&]limit=)\d+/, "$110");
+    if (fixed === endpoint) throw err;
+    return api(fixed);
+  }
+}
+
 function registerSpotifyIpc() {
   ipcMain.handle("spotify-status", async () => ({
     hasClientId: !!clientId,
     clientId,
-    loggedIn: !!tokens
+    loggedIn: !!tokens,
+    redirectUri: REDIRECT_URI
   }));
 
   ipcMain.handle("spotify-set-client-id", async (_e, id) => {
@@ -193,7 +221,7 @@ function registerSpotifyIpc() {
     const out = [];
     let endpoint = "/me/playlists?limit=50";
     while (endpoint) {
-      const data = await api(endpoint);
+      const data = await apiLimitSafe(endpoint);
       for (const p of data.items || []) {
         if (!p) continue;
         out.push({
@@ -211,11 +239,21 @@ function registerSpotifyIpc() {
 
   ipcMain.handle("spotify-playlist-tracks", async (_e, playlistId) => {
     const out = [];
-    let endpoint = `/playlists/${encodeURIComponent(playlistId)}/tracks?limit=100`;
-    while (endpoint) {
-      const data = await api(endpoint);
-      for (const item of data.items || []) {
-        const t = item?.track;
+    const id = encodeURIComponent(playlistId);
+    let data;
+    try {
+      // Current API (Feb 2026+): /items with rows shaped { item: {...} }.
+      data = await apiLimitSafe(`/playlists/${id}/items?limit=100`);
+    } catch (err) {
+      if (!/Spotify 40[04]/.test(String(err?.message || err))) throw err;
+      // Older apps still use /tracks with rows shaped { track: {...} }.
+      data = await apiLimitSafe(`/playlists/${id}/tracks?limit=100`);
+    }
+    let guard = 0;
+    while (data && guard++ < 200) {
+      for (const row of data.items || []) {
+        if (!row || row.is_local) continue;
+        const t = row.item ?? row.track; // "item" = new shape, "track" = old shape
         if (!t || t.is_local) continue;
         out.push({
           title: t.name || "",
@@ -224,9 +262,53 @@ function registerSpotifyIpc() {
           durationMs: t.duration_ms || 0
         });
       }
-      endpoint = data.next ? data.next.replace("https://api.spotify.com/v1", "") : null;
+      const next = data.next ? data.next.replace("https://api.spotify.com/v1", "") : null;
+      data = next ? await apiLimitSafe(next) : null;
     }
     return out;
+  });
+
+  // Search the Spotify catalogue. Returns { ok, tracks, total } or { ok: false, error, loggedOut }.
+  ipcMain.handle("spotify-search", async (_e, query) => {
+    const q = String(query || "").trim().slice(0, 200);
+    if (!q) return { ok: true, tracks: [], total: 0 };
+    if (!tokens) return { ok: false, loggedOut: true, error: "Not connected to Spotify." };
+
+    try {
+      // 10 is the maximum Spotify accepts for Development Mode apps (limit=11+ → 400 "Invalid limit")
+      // and is valid for every app type.
+      const data = await api(`/search?q=${encodeURIComponent(q)}&type=track&limit=10`);
+      const tracks = (data.tracks?.items || []).filter(Boolean).map((t) => {
+        const images = t.album?.images || [];
+        return {
+          id: t.id,
+          title: t.name || "",
+          artists: (t.artists || []).map(a => a.name).filter(Boolean),
+          album: t.album?.name || "",
+          image: images[1]?.url || images[0]?.url || null,
+          durationMs: t.duration_ms || 0,
+          url: t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`,
+          previewUrl: t.preview_url || null
+        };
+      });
+      return { ok: true, tracks, total: data.tracks?.total || tracks.length };
+    } catch (err) {
+      return { ok: false, loggedOut: !tokens, error: String(err?.message || err) };
+    }
+  });
+
+  // Open a Spotify page in the user's default browser / Spotify app.
+  ipcMain.handle("spotify-open-external", async (_e, url) => {
+    try {
+      const u = new URL(String(url || ""));
+      if (u.protocol !== "https:" || !EXTERNAL_HOSTS.has(u.hostname)) {
+        return { ok: false, error: "Link blocked: not a Spotify address." };
+      }
+      await shell.openExternal(u.toString());
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
   });
 }
 

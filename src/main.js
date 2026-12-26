@@ -6,6 +6,8 @@ const crypto = require("crypto");
 const { pathToFileURL, fileURLToPath } = require("url");
 const mm = require("music-metadata");
 const presence = require("./presence");
+const spotify = require("./Spotify");
+const downloads = require("./Downloader");
 
 const APP_NAME = "MeowLify";
 const APP_ROOT = path.join(__dirname, "..");
@@ -277,6 +279,9 @@ ipcMain.on("presence-update", (_event, payload) => {
 app.whenReady().then(async () => {
   migrateLegacyUserData();
   await initPaths();
+  await spotify.load();
+  spotify.registerSpotifyIpc();
+  downloads.registerDownloadsIpc();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -287,6 +292,10 @@ app.on("second-instance", () => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
+});
+
+app.on("before-quit", () => {
+  try { downloads.killAll(); } catch {}
 });
 
 app.on("window-all-closed", async () => {
