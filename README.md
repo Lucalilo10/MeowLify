@@ -4,9 +4,11 @@
 
 A Spotify-inspired desktop music player for the music already stored on your PC.
 Your music files never leave your PC. The only thing MeowLify sends out is the
-song's cover image, and only when the Discord Rich Presence feature is showing it
-(the cover is uploaded once to [catbox.moe](https://catbox.moe) so Discord can
-display it; the link is cached locally in `%APPDATA%\MeowLify`).
+song's cover image, and only when the Discord Rich Presence feature is showing it.
+Discord can only display an image from a web link, so the cover is uploaded once to
+a free public image host (pomf2.lain.la, with catbox.moe as a fallback) and the
+link is cached locally in `%APPDATA%\MeowLify`. If uploading fails, the activity
+shows the MeowLify logo instead.
 
 ## Just want to use it?
 
