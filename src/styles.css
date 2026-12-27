@@ -1366,6 +1366,9 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .sp-in-lib svg { width: 12px; height: 12px; }
 .sp-row-dur { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; min-width: 34px; text-align: right; }
 .sp-row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.sp-results-head-songs { margin-top: 22px; }
+.sp-pl-row { cursor: default; }
+.sp-pl-row .sp-row-art { border-radius: 10px; }
 
 .sp-btn {
   display: inline-flex;

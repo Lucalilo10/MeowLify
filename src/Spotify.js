@@ -271,13 +271,13 @@ function registerSpotifyIpc() {
   // Search the Spotify catalogue. Returns { ok, tracks, total } or { ok: false, error, loggedOut }.
   ipcMain.handle("spotify-search", async (_e, query) => {
     const q = String(query || "").trim().slice(0, 200);
-    if (!q) return { ok: true, tracks: [], total: 0 };
+    if (!q) return { ok: true, tracks: [], total: 0, playlists: [], playlistsTotal: 0 };
     if (!tokens) return { ok: false, loggedOut: true, error: "Not connected to Spotify." };
 
     try {
       // 10 is the maximum Spotify accepts for Development Mode apps (limit=11+ → 400 "Invalid limit")
-      // and is valid for every app type.
-      const data = await api(`/search?q=${encodeURIComponent(q)}&type=track&limit=10`);
+      // and is valid for every app type. playlists are public playlists made by anyone.
+      const data = await api(`/search?q=${encodeURIComponent(q)}&type=track,playlist&limit=10`);
       const tracks = (data.tracks?.items || []).filter(Boolean).map((t) => {
         const images = t.album?.images || [];
         return {
@@ -291,7 +291,19 @@ function registerSpotifyIpc() {
           previewUrl: t.preview_url || null
         };
       });
-      return { ok: true, tracks, total: data.tracks?.total || tracks.length };
+      const playlists = (data.playlists?.items || []).filter(Boolean).map((p) => ({
+        id: p.id,
+        name: p.name || "",
+        owner: p.owner?.display_name || "",
+        trackCount: p.tracks?.total ?? 0,
+        image: p.images?.[0]?.url || null,
+        url: p.external_urls?.spotify || `https://open.spotify.com/playlist/${p.id}`
+      }));
+      return {
+        ok: true,
+        tracks, total: data.tracks?.total || tracks.length,
+        playlists, playlistsTotal: data.playlists?.total || playlists.length
+      };
     } catch (err) {
       return { ok: false, loggedOut: !tokens, error: String(err?.message || err) };
     }
