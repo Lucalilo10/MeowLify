@@ -268,16 +268,19 @@ function registerSpotifyIpc() {
     return out;
   });
 
-  // Search the Spotify catalogue. Returns { ok, tracks, total } or { ok: false, error, loggedOut }.
-  ipcMain.handle("spotify-search", async (_e, query) => {
+  // Search the Spotify catalogue. Returns { ok, tracks, total, playlists, playlistsTotal }
+  // or { ok: false, error, loggedOut }. opts.includePlaylists = false searches songs only.
+  ipcMain.handle("spotify-search", async (_e, query, opts) => {
     const q = String(query || "").trim().slice(0, 200);
+    const includePlaylists = opts?.includePlaylists !== false;
     if (!q) return { ok: true, tracks: [], total: 0, playlists: [], playlistsTotal: 0 };
     if (!tokens) return { ok: false, loggedOut: true, error: "Not connected to Spotify." };
 
     try {
       // 10 is the maximum Spotify accepts for Development Mode apps (limit=11+ → 400 "Invalid limit")
       // and is valid for every app type. playlists are public playlists made by anyone.
-      const data = await api(`/search?q=${encodeURIComponent(q)}&type=track,playlist&limit=10`);
+      const type = includePlaylists ? "track,playlist" : "track";
+      const data = await api(`/search?q=${encodeURIComponent(q)}&type=${type}&limit=10`);
       const tracks = (data.tracks?.items || []).filter(Boolean).map((t) => {
         const images = t.album?.images || [];
         return {
@@ -291,7 +294,7 @@ function registerSpotifyIpc() {
           previewUrl: t.preview_url || null
         };
       });
-      const playlists = (data.playlists?.items || []).filter(Boolean).map((p) => ({
+      const playlists = (!includePlaylists ? [] : (data.playlists?.items || [])).filter(Boolean).map((p) => ({
         id: p.id,
         name: p.name || "",
         owner: p.owner?.display_name || "",
@@ -302,7 +305,7 @@ function registerSpotifyIpc() {
       return {
         ok: true,
         tracks, total: data.tracks?.total || tracks.length,
-        playlists, playlistsTotal: data.playlists?.total || playlists.length
+        playlists, playlistsTotal: includePlaylists ? (data.playlists?.total || playlists.length) : 0
       };
     } catch (err) {
       return { ok: false, loggedOut: !tokens, error: String(err?.message || err) };

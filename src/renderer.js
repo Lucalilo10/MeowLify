@@ -1440,6 +1440,7 @@ let spotifyResults = [];
 let spotifyTotal = 0;
 let spotifyPlaylists = [];        // public playlists in the current search (anyone's)
 let spotifyPlaylistsTotal = 0;
+let spotifyShowPlaylists = localStorage.getItem("meowlify-sp-playlists") !== "0"; // toggle: include playlists in search
 let spotifySearchState = "idle";  // idle | loading | done | error
 let spotifySearchError = "";
 let spotifySearchSeq = 0;
@@ -1978,9 +1979,13 @@ function renderSpotifyPage() {
       </div>
       <form class="sp-search" id="spSearchForm" autocomplete="off">
         <span class="sp-search-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-        <input id="spSearchInput" type="text" placeholder="Search songs, artists, albums or playlists on Spotify…" spellcheck="false" value="${escapeHTML(spotifyQuery)}">
+        <input id="spSearchInput" type="text" placeholder="${escapeHTML(spotifySearchPlaceholder())}" spellcheck="false" value="${escapeHTML(spotifyQuery)}">
         <button class="primary" id="spSearchGo" type="submit">Search</button>
       </form>
+      <button type="button" class="sp-pl-toggle" id="spPlToggle" role="switch" aria-checked="${spotifyShowPlaylists ? "true" : "false"}" title="Include public playlists made by anyone on Spotify in search results">
+        <span class="sp-pl-switch" aria-hidden="true"></span>
+        <span>Show playlists in search results</span>
+      </button>
       <div class="sp-results" id="spResults"></div>
     </div>`;
 
@@ -1992,8 +1997,33 @@ function renderSpotifyPage() {
     spotifyQuery = box.value.trim();
     doSpotifySearch(spotifyQuery);
   };
+  $("spPlToggle").onclick = () => setSpotifyShowPlaylists(!spotifyShowPlaylists);
 
   renderSpotifyResults();
+}
+
+function spotifySearchPlaceholder() {
+  return spotifyShowPlaylists
+    ? "Search songs, artists, albums or playlists on Spotify…"
+    : "Search songs, artists, albums on Spotify…";
+}
+
+// Turn the "Show playlists in search results" switch on/off. The choice is remembered,
+// and the results on screen are refreshed so they match the new setting.
+function setSpotifyShowPlaylists(on) {
+  spotifyShowPlaylists = !!on;
+  localStorage.setItem("meowlify-sp-playlists", spotifyShowPlaylists ? "1" : "0");
+  const btn = $("spPlToggle");
+  if (btn) btn.setAttribute("aria-checked", spotifyShowPlaylists ? "true" : "false");
+  const box = $("spSearchInput");
+  if (box) box.placeholder = spotifySearchPlaceholder();
+  if (!spotifyShowPlaylists) { spotifyPlaylists = []; spotifyPlaylistsTotal = 0; }
+  if (spotifySubmitted && spotifySearchState !== "loading") {
+    // Re-run the current search (a finished or failed one) with the new setting.
+    doSpotifySearch(spotifySubmitted);
+  } else if (view === "spotify") {
+    renderSpotifyResults();
+  }
 }
 
 function spotifyResultsHTML() {
@@ -2008,14 +2038,19 @@ function spotifyResultsHTML() {
       </div>`;
   }
   if (state === "idle") {
+    const what = spotifyShowPlaylists ? "song, artist, album or playlist" : "song, artist or album";
+    const plNote = spotifyShowPlaylists
+      ? " Playlists made by anyone on Spotify show up too, and you can import them into MeowLify."
+      : "";
     return `<div class="sp-empty">
         <div class="sp-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
         <h3>Search Spotify</h3>
-        <p>Type a song, artist, album or playlist above and press Enter. Songs open in the Spotify app, can be downloaded as an MP3 into your music folder, and any song you already have on your PC can play right here. Playlists made by anyone on Spotify show up too, and you can import them into MeowLify.</p>
+        <p>Type a ${what} above and press Enter. Songs open in the Spotify app, can be downloaded as an MP3 into your music folder, and any song you already have on your PC can play right here.${plNote}</p>
       </div>`;
   }
-  if (state === "done" && !spotifyResults.length && !spotifyPlaylists.length) {
-    return `<div class="sp-empty"><h3>No results found</h3><p>Spotify had no songs or playlists for “${escapeHTML(spotifySubmitted)}”. Try a different spelling or fewer words.</p></div>`;
+  if (state === "done" && !spotifyResults.length && !(spotifyShowPlaylists && spotifyPlaylists.length)) {
+    const none = spotifyShowPlaylists ? "no songs or playlists" : "no songs";
+    return `<div class="sp-empty"><h3>No results found</h3><p>Spotify had ${none} for “${escapeHTML(spotifySubmitted)}”. Try a different spelling or fewer words.</p></div>`;
   }
 
   if (state !== "done") return "";
@@ -2059,7 +2094,8 @@ function spotifyResultsHTML() {
     ? `Top ${spotifyResults.length} of about ${spotifyTotal}`
     : `${spotifyResults.length} ${spotifyResults.length === 1 ? "song" : "songs"}`;
 
-  const plRows = spotifyPlaylists.map(p => {
+  const visiblePlaylists = spotifyShowPlaylists ? spotifyPlaylists : [];
+  const plRows = visiblePlaylists.map(p => {
     const art = p.image
       ? `<img src="${escapeHTML(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
       : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>`;
@@ -2078,11 +2114,11 @@ function spotifyResultsHTML() {
       </div>`;
   }).join("");
 
-  const plCount = spotifyPlaylistsTotal > spotifyPlaylists.length
-    ? `Top ${spotifyPlaylists.length} of about ${spotifyPlaylistsTotal}`
-    : `${spotifyPlaylists.length} ${spotifyPlaylists.length === 1 ? "playlist" : "playlists"}`;
+  const plCount = spotifyPlaylistsTotal > visiblePlaylists.length
+    ? `Top ${visiblePlaylists.length} of about ${spotifyPlaylistsTotal}`
+    : `${visiblePlaylists.length} ${visiblePlaylists.length === 1 ? "playlist" : "playlists"}`;
 
-  const playlistsHTML = spotifyPlaylists.length
+  const playlistsHTML = visiblePlaylists.length
     ? `<div class="sp-results-head">
       <h2>Playlists for “${escapeHTML(spotifySubmitted)}”</h2>
       <span class="sp-results-count">${plCount} · from Spotify</span>
@@ -2092,14 +2128,18 @@ function spotifyResultsHTML() {
 
   const songsHTML = spotifyResults.length
     ? `<div class="sp-results-head sp-results-head-songs">
-      <h2>${spotifyPlaylists.length ? "Songs" : `Results for “${escapeHTML(spotifySubmitted)}”`}</h2>
+      <h2>${visiblePlaylists.length ? "Songs" : `Results for “${escapeHTML(spotifySubmitted)}”`}</h2>
       <span class="sp-results-count">${count} · from Spotify</span>
     </div>
     <div class="sp-rows">${rows}</div>`
     : "";
 
+  const footData = spotifyShowPlaylists ? "Song and playlist data" : "Song data";
+  const footOpen = spotifyShowPlaylists
+    ? `“Open in Spotify” launches the Spotify app where your Premium account can play the full track or playlist. “Import” matches a playlist's songs against your local library and creates a MeowLify playlist with the ones you have.`
+    : `“Open in Spotify” launches the Spotify app where your Premium account can play the full track.`;
   return `${playlistsHTML}${songsHTML}
-    <p class="sp-footnote">Song and playlist data and artwork come from Spotify. “Open in Spotify” launches the Spotify app where your Premium account can play the full track or playlist. “Import” matches a playlist's songs against your local library and creates a MeowLify playlist with the ones you have. “Download” finds the song on YouTube with yt-dlp and saves an MP3 in your music folder — only download songs you have the right to.</p>`;
+    <p class="sp-footnote">${footData} and artwork come from Spotify. ${footOpen} “Download” finds the song on YouTube with yt-dlp and saves an MP3 in your music folder — only download songs you have the right to.</p>`;
 }
 
 function renderSpotifyResults() {
@@ -2180,16 +2220,18 @@ async function doSpotifySearch(raw) {
   stopSpotifyPreview();
   renderSpotifyResults();
 
+  const includePlaylists = spotifyShowPlaylists;
   let res;
-  try { res = await spotify.search(q); }
+  try { res = await spotify.search(q, { includePlaylists }); }
   catch (err) { res = { ok: false, error: String(err?.message || err) }; }
   if (seq !== spotifySearchSeq) return; // a newer search replaced this one
+  if (includePlaylists !== spotifyShowPlaylists) { doSpotifySearch(q); return; } // the toggle changed mid-search
 
   if (res && res.ok) {
     spotifyResults = Array.isArray(res.tracks) ? res.tracks : [];
     spotifyTotal = res.total || spotifyResults.length;
-    spotifyPlaylists = Array.isArray(res.playlists) ? res.playlists : [];
-    spotifyPlaylistsTotal = res.playlistsTotal || spotifyPlaylists.length;
+    spotifyPlaylists = includePlaylists && Array.isArray(res.playlists) ? res.playlists : [];
+    spotifyPlaylistsTotal = spotifyPlaylists.length ? (res.playlistsTotal || spotifyPlaylists.length) : 0;
     spotifySearchState = "done";
     renderSpotifyResults();
     return;

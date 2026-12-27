@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld("meowlify", {
     logout: () => ipcRenderer.invoke("spotify-logout"),
     playlists: () => ipcRenderer.invoke("spotify-playlists"),
     playlistTracks: (playlistId) => ipcRenderer.invoke("spotify-playlist-tracks", playlistId),
-    search: (query) => ipcRenderer.invoke("spotify-search", query),
+    search: (query, opts) => ipcRenderer.invoke("spotify-search", query, opts),
     openExternal: (url) => ipcRenderer.invoke("spotify-open-external", url)
   },
   downloads: {
