@@ -27,7 +27,7 @@ your music.
 * Recursive local music-folder scanning
 * MP3, M4A, AAC, WAV, FLAC, OGG, OPUS, WebM, AIFF and ALAC file discovery
 * Reads title, artist, album, year, duration and embedded album artwork when available
-* Search, Liked Songs, Recently played, playlists
+* Search, Liked Songs, Recently played, playlists (each playlist has its own search box to filter its songs by title, artist or album; the Spotify playlist picker has a search box too)
 * Shuffle / repeat, seek and volume
 * Queue panel: Play next / Add to queue from any song's right-click menu, see what is playing and what comes next, drag to reorder or remove queued songs, Clear the queue. With shuffle on, the panel lists the real shuffled play order, and the shuffle control shows a small "on" label
 * Discord Rich Presence: while MeowLify is playing, the song shows as your Discord activity with the song's cover art (needs the Discord desktop app running; covers without artwork fall back to the MeowLify logo)

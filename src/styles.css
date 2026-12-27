@@ -533,6 +533,18 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .playlist-meta h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 6px; }
 .playlist-meta p { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
 .playlist-actions { display: flex; gap: 8px; }
+.pl-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.pl-search { flex: 0 1 420px; max-width: 420px; margin: 0; height: 40px; padding-right: 6px; }
+.pl-search input { flex: 1; min-width: 0; height: 100%; background: transparent; border: none; outline: none; color: var(--text); font-size: 13.5px; }
+.pl-search input::placeholder { color: var(--muted); }
+.pl-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.pl-search-clear { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: none; background: transparent; color: var(--muted); cursor: pointer; flex-shrink: 0; }
+.pl-search-clear[hidden] { display: none; }
+.pl-search-clear:hover { background: var(--bg-hover); color: var(--text); }
+.pl-search-clear svg { width: 14px; height: 14px; }
+.pl-count { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pl-empty { min-height: 26vh; }
+.pl-empty .ghost { margin-top: 12px; }
 
 /* ---------- buttons ---------- */
 .primary {
@@ -1179,6 +1191,9 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .sp-name { font-size: 13.5px; font-weight: 600; }
 .sp-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
 .sp-info { min-width: 0; flex: 1; }
+.sp-picker-search { margin-bottom: 10px; }
+.sp-list-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.sp-list-empty { padding: 18px 10px; text-align: center; color: var(--muted); font-size: 13px; }
 .sp-missing { margin-top: 12px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
 .sp-missing summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); }
 .sp-missing-list { margin-top: 8px; max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }

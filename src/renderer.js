@@ -17,6 +17,8 @@ let upNextCurrent = null;  // set while a song from upNext is playing; the conte
 let queueOpen = false;     // queue panel visible
 let view = "home";         // home | library | favorites | playlist | spotify
 let currentPlaylistId = null;
+let playlistQuery = "";     // search text inside the open playlist
+let playlistQueryFor = null; // playlist id the search text belongs to
 let shuffled = false;
 let repeatMode = "off";    // off | all | one
 let isScanning = false;
@@ -729,8 +731,9 @@ function renderPlaylist() {
   const pl = playlists.find(p => p.id === currentPlaylistId);
   if (!pl) { view = "home"; currentPlaylistId = null; render(); return; }
 
+  if (playlistQueryFor !== pl.id) { playlistQuery = ""; playlistQueryFor = pl.id; }
+
   const list = pl.trackIds.map(trackById).filter(Boolean);
-  const sorted = sortList(list);
   const total = list.reduce((s, t) => s + (t.duration || 0), 0);
   const cover = list.find(t => t.artwork)?.artwork;
 
@@ -747,13 +750,21 @@ function renderPlaylist() {
         </div>
       </div>
     </div>
-    ${list.length ? tableHTML(sorted) : `<div class="empty" style="min-height:28vh"><div>
+    ${list.length ? `<div class="pl-toolbar">
+      <div class="search pl-search">
+        <span class="search-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+        <input id="plSearchInput" type="search" placeholder="Search in this playlist..." spellcheck="false" autocomplete="off" value="${escapeHTML(playlistQuery)}" aria-label="Search in this playlist">
+        <button class="pl-search-clear" id="plSearchClear" type="button" title="Clear search" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <span class="pl-count" id="plCount"></span>
+    </div>
+    <div id="plTable"></div>` : `<div class="empty" style="min-height:28vh"><div>
       <h2>This playlist is empty</h2>
       <p>Right-click any song and choose “Add to playlist”.</p>
     </div></div>`}
   `;
 
-  if (list.length) wireTableRows(sorted, pl.name);
+  if (list.length) wirePlaylistSearch(pl, list);
 
   const titleEl = $("playlistTitle");
   titleEl.onkeydown = (e) => {
@@ -771,7 +782,7 @@ function renderPlaylist() {
   };
 
   const playBtn = $("playPlaylist");
-  if (playBtn) playBtn.onclick = () => playFromList(sorted, 0, pl.name);
+  if (playBtn) playBtn.onclick = () => playFromList(sortList(list), 0, pl.name);
 
   $("deletePlaylist").onclick = () => {
     if (!confirm(`Delete playlist "${pl.name}"?`)) return;
@@ -782,6 +793,81 @@ function renderPlaylist() {
     saveState();
     render();
   };
+}
+
+function playlistMatches(list, query) {
+  const words = String(query || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter(t => {
+    const hay = `${t.title} ${t.artist} ${t.album || ""}`.toLowerCase();
+    return words.every(w => hay.includes(w));
+  });
+}
+
+function updatePlaylistTable(pl, list) {
+  const host = $("plTable");
+  if (!host) return;
+  const q = playlistQuery.trim();
+  const filtered = sortList(playlistMatches(list, q));
+
+  const clearBtn = $("plSearchClear");
+  if (clearBtn) clearBtn.hidden = !q;
+  const countEl = $("plCount");
+  if (countEl) {
+    countEl.textContent = q
+      ? `${filtered.length} of ${list.length} ${list.length === 1 ? "song" : "songs"}`
+      : `${list.length} ${list.length === 1 ? "song" : "songs"}`;
+  }
+
+  if (!filtered.length) {
+    host.innerHTML = `<div class="empty pl-empty"><div>
+      <h2>No songs match ${escapeHTML(q)}</h2>
+      <p>Try a different title, artist or album, or clear the search to see the whole playlist.</p>
+      <button class="ghost" id="plEmptyClear">Clear search</button>
+    </div></div>`;
+    const emptyClear = $("plEmptyClear");
+    if (emptyClear) {
+      emptyClear.onclick = () => {
+        playlistQuery = "";
+        const input = $("plSearchInput");
+        if (input) { input.value = ""; input.focus(); }
+        updatePlaylistTable(pl, list);
+      };
+    }
+    return;
+  }
+
+  host.innerHTML = tableHTML(filtered);
+  wireTableRows(filtered, pl.name);
+}
+
+function wirePlaylistSearch(pl, list) {
+  const input = $("plSearchInput");
+  updatePlaylistTable(pl, list);
+  if (!input) return;
+
+  input.oninput = () => {
+    playlistQuery = input.value;
+    updatePlaylistTable(pl, list);
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Escape" && input.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.value = "";
+      playlistQuery = "";
+      updatePlaylistTable(pl, list);
+    }
+  };
+  const clearBtn = $("plSearchClear");
+  if (clearBtn) {
+    clearBtn.onclick = () => {
+      playlistQuery = "";
+      input.value = "";
+      updatePlaylistTable(pl, list);
+      input.focus();
+    };
+  }
 }
 
 /* --- playlist sidebar --- */
@@ -2106,24 +2192,65 @@ async function showPlaylistPicker() {
     return;
   }
 
+  const many = lists.length > 1;
   openModal(`
     <h3>Import a Spotify playlist</h3>
     <p class="modal-sub">MeowLify will match each track against your local library.</p>
-    <div class="sp-list" id="spList">
-      ${lists.map(p => `
+    ${many ? `<input id="spListSearch" class="sp-picker-search" type="search" placeholder="Search your playlists..." aria-label="Search your playlists" spellcheck="false" autocomplete="off">
+    <div class="sp-list-meta" id="spListCount"></div>` : ""}
+    <div class="sp-list" id="spList"></div>
+    <div class="modal-actions">
+      <button class="ghost" id="spLogout">Log out</button>
+      <button class="primary" id="spCancel">Cancel</button>
+    </div>
+  `);
+
+  const renderPickerList = (raw) => {
+    const host = $("spList");
+    if (!host) return;
+    const q = String(raw || "").trim();
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = words.length
+      ? lists.filter(p => {
+          const hay = `${p.name} ${p.owner || ""}`.toLowerCase();
+          return words.every(w => hay.includes(w));
+        })
+      : lists;
+    host.innerHTML = shown.length
+      ? shown.map(p => `
         <div class="sp-item" data-id="${escapeHTML(p.id)}" data-name="${escapeHTML(p.name)}">
           <div class="sp-art">${p.image ? `<img src="${escapeHTML(p.image)}" alt="">` : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'}</div>
           <div class="sp-info">
             <div class="sp-name">${escapeHTML(p.name)}</div>
             <div class="sp-sub">${p.trackCount} tracks · ${escapeHTML(p.owner)}</div>
           </div>
-        </div>`).join("")}
-    </div>
-    <div class="modal-actions">
-      <button class="ghost" id="spLogout">Log out</button>
-      <button class="primary" id="spCancel">Cancel</button>
-    </div>
-  `);
+        </div>`).join("")
+      : `<div class="sp-list-empty">No playlists match "${escapeHTML(q)}".</div>`;
+    host.querySelectorAll(".sp-item").forEach(el => {
+      el.onclick = () => importSpotifyPlaylist(el.dataset.id, el.dataset.name);
+    });
+    const countEl = $("spListCount");
+    if (countEl) {
+      countEl.textContent = words.length
+        ? `${shown.length} of ${lists.length} playlists`
+        : `${lists.length} playlists`;
+    }
+  };
+
+  renderPickerList("");
+  const pickerSearch = $("spListSearch");
+  if (pickerSearch) {
+    pickerSearch.oninput = () => renderPickerList(pickerSearch.value);
+    pickerSearch.onkeydown = (e) => {
+      if (e.key === "Escape" && pickerSearch.value) {
+        e.preventDefault();
+        e.stopPropagation();
+        pickerSearch.value = "";
+        renderPickerList("");
+      }
+    };
+    pickerSearch.focus();
+  }
 
   $("spCancel").onclick = closeModal;
   $("spLogout").onclick = async () => {
@@ -2133,10 +2260,6 @@ async function showPlaylistPicker() {
     toast("Logged out of Spotify");
     if (view === "spotify") render();
   };
-
-  document.querySelectorAll(".sp-item").forEach(el => {
-    el.onclick = () => importSpotifyPlaylist(el.dataset.id, el.dataset.name);
-  });
 }
 
 async function importSpotifyPlaylist(id, name) {
